@@ -214,6 +214,9 @@ export class TrackingSocket {
 }
 
 export function defaultWsUrl(): string {
+  // Static hosts (e.g. Vercel) cannot proxy WebSocket upgrades; let the build point straight at the backend.
+  const override = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_WS_URL;
+  if (override) return override;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${location.host}/ws`;
 }

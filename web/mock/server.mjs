@@ -16,14 +16,19 @@ const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 15000);
 //   HOST (127.0.0.1)   STATIC_DIR (unset = API only)
 const HOST = process.env.HOST ?? '127.0.0.1';
 const STATIC_DIR = process.env.STATIC_DIR ? resolve(fileURLToPath(new URL('..', import.meta.url)), process.env.STATIC_DIR) : null;
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json' };
 
 async function serveStatic(req, res, pathname) {
   if (!STATIC_DIR || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
   const clean = normalize(decodeURIComponent(pathname)).replace(/^([/\\]\.\.)+/, '');
   let file = join(STATIC_DIR, clean);
   if (!file.startsWith(STATIC_DIR)) return false;                         // no path traversal
-  try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); } catch { file = join(STATIC_DIR, 'index.html'); }
+  try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); }
+  catch {
+    // A missing *file* (has an extension) is a 404, never the app shell: a worker/script answered with HTML fails confusingly.
+    if (extname(clean)) return false;
+    file = join(STATIC_DIR, 'index.html');
+  }
   try {
     const body = await readFile(file);
     const hashed = /\/assets\//.test(file);

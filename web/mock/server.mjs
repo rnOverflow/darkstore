@@ -4,11 +4,34 @@
 import http from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.PORT ?? 8088);
 const OPS_TOKEN = process.env.OPS_TOKEN ?? 'ops-demo-token';
 const DELIVERY_S = Number(process.env.DELIVERY_S ?? 24);
 const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 15000);
+// Optional: also serve the built web app (so UI, /api and /ws share one origin on a single host).
+//   HOST (127.0.0.1)   STATIC_DIR (unset = API only)
+const HOST = process.env.HOST ?? '127.0.0.1';
+const STATIC_DIR = process.env.STATIC_DIR ? resolve(fileURLToPath(new URL('..', import.meta.url)), process.env.STATIC_DIR) : null;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json' };
+
+async function serveStatic(req, res, pathname) {
+  if (!STATIC_DIR || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+  const clean = normalize(decodeURIComponent(pathname)).replace(/^([/\\]\.\.)+/, '');
+  let file = join(STATIC_DIR, clean);
+  if (!file.startsWith(STATIC_DIR)) return false;                         // no path traversal
+  try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); } catch { file = join(STATIC_DIR, 'index.html'); }
+  try {
+    const body = await readFile(file);
+    const hashed = /\/assets\//.test(file);
+    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return true;
+  } catch { return false; }
+}
 
 const CITY = {
   center: [12.9716, 77.5946],
@@ -238,6 +261,7 @@ const server = http.createServer(async (req, res) => {
     for (const s of sockets) s.close(code === 1006 ? 4000 : code);
     return json(res, 200, { kicked: sockets.size });
   }
+  if (!path.startsWith('/api/') && (await serveStatic(req, res, path))) return;
   return json(res, 404, { detail: 'not found' });
 });
 
@@ -296,4 +320,4 @@ wss.on('connection', (ws) => {
   });
 });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`mock backend on http://127.0.0.1:${PORT} (ops token: ${OPS_TOKEN})`));
+server.listen(PORT, HOST, () => console.log(`mock backend on http://${HOST}:${PORT} (ops token: ${OPS_TOKEN})${STATIC_DIR ? ` serving ${STATIC_DIR}` : ''}`));
